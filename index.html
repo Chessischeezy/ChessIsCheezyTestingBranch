@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess is cheezy</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.base.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.brown.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.cburnett.css" />
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #181714;
+      color: #f0eee9;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+    }
+    select, button {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid #47443d;
+      background: #2b2925;
+      color: #f0eee9;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button:disabled, select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    #board {
+      width: min(92vw, 640px);
+      height: min(92vw, 640px);
+    }
+  </style>
+</head>
+<body>
+  <h3>Chess Is Cheezy</h3>
+  <div class="controls">
+    <select id="opponentSelect">
+      <option value="pvp">2P Local</option>
+      <option value="400" selected>Cheddar Cub (400)</option>
+      <option value="800">Swiss Guard (800)</option>
+      <option value="1200">Brie Tactician (1200)</option>
+      <option value="1600">Aged Gouda (1600)</option>
+    </select>
+    <button id="undoBtn" disabled>Undo</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+  <div id="status">White to move</div>
+  <div id="board"></div>
+
+  <script type="module">
+    import { Chessground } from "https://cdn.jsdelivr.net/npm/chessground@9.2.1/+esm";
+    import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
+
+    const BOTS = {
+      "400":  { name: "Cheddar Cub",    elo: 400,  skill: 0,  movetime: 150 },
+      "800":  { name: "Swiss Guard",    elo: 800,  skill: 4,  movetime: 250 },
+      "1200": { name: "Brie Tactician", elo: 1200, skill: 9,  movetime: 400 },
+      "1600": { name: "Aged Gouda",     elo: 1600, skill: 14, movetime: 600 }
+    };
+
+    const chess = new Chess();
+    const statusEl = document.getElementById("status");
+    const opponentSelect = document.getElementById("opponentSelect");
+    const undoBtn = document.getElementById("undoBtn");
+    const resetBtn = document.getElementById("resetBtn");
+
+    let moveCount = 0;
+    let thinking = false;
+    let cg;
+
+    const engine = new Worker("./stockfish-19-lite-single.js");
+    engine.postMessage("uci");
+    engine.postMessage("isready");
+
+    function isBotMode() {
+      return opponentSelect.value !== "pvp";
+    }
+
+    function currentBot() {
+      return BOTS[opponentSelect.value] || null;
+    }
+
+    function configureEngine() {
+      const bot = currentBot();
+      if (!bot) return;
+      engine.postMessage("setoption name UCI_LimitStrength value true");
+      engine.postMessage(`setoption name UCI_Elo value ${bot.elo}`);
+      engine.postMessage(`setoption name Skill Level value ${bot.skill}`);
+    }
+
+    function getLegalDests() {
+      const dests = new Map();
+      for (const m of chess.moves({ verbose: true })) {
+        if (!dests.has(m.from)) dests.set(m.from, []);
+        dests.get(m.from).push(m.to);
+      }
+      return dests;
+    }
+
+    function updateStatus() {
+      if (chess.isCheckmate()) {
+        statusEl.textContent = `Checkmate — ${chess.turn() === "w" ? "Black" : "White"} wins`;
+      } else if (chess.isDraw()) {
+        statusEl.textContent = "Draw";
+      } else if (thinking && currentBot()) {
+        statusEl.textContent = `${currentBot().name} (${opponentSelect.value}) is thinking...`;
+      } else {
+        const checkTag = chess.inCheck() ? " (Check)" : "";
+        statusEl.textContent = `${chess.turn() === "w" ? "White" : "Black"} to move${checkTag}`;
+      }
+    }
+
+    function syncControls() {
+      undoBtn.disabled = thinking || moveCount <= 0;
+    }
+
+    function requestBotMove() {
+      const bot = currentBot();
+      if (!bot || chess.isGameOver() || chess.turn() !== "b") return;
+      thinking = true;
+      configureEngine();
+      syncControls();
+      syncBoard();
+      engine.postMessage(`position fen ${chess.fen()}`);
+      engine.postMessage(`go movetime ${bot.movetime}`);
+    }
+
+    engine.onmessage = (event) => {
+      const line = typeof event.data === "string" ? event.data : "";
+      if (!line.startsWith("bestmove ") || !isBotMode() || !thinking) return;
+      const uci = line.split(" ")[1];
+      thinking = false;
+      if (uci && uci !== "(none)") {
+        chess.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length > 4 ? uci[4] : "q"
+        });
+        moveCount++;
+      }
+      syncControls();
+      syncBoard();
+    };
+
+    function syncBoard() {
+      const botMode = isBotMode();
+      const canMove = !thinking && !chess.isGameOver();
+      cg.set({
+        fen: chess.fen(),
+        turnColor: chess.turn() === "w" ? "white" : "black",
+        movable: {
+          free: false,
+          color: botMode ? "white" : (chess.turn() === "w" ? "white" : "black"),
+          dests: canMove ? getLegalDests() : new Map(),
+          events: {
+            after: (from, to) => {
+              const move = chess.move({ from, to, promotion: "q" });
+              if (!move) {
+                syncBoard();
+                return;
+              }
+              moveCount++;
+              syncControls();
+              syncBoard();
+              if (isBotMode() && !chess.isGameOver() && chess.turn() === "b") {
+                requestBotMove();
+              }
+            }
+          }
+        }
+      });
+      updateStatus();
+    }
+
+    undoBtn.addEventListener("click", () => {
+      if (thinking || moveCount <= 0) return;
+      const steps = isBotMode() && chess.turn() === "w" && moveCount >= 2 ? 2 : 1;
+      for (let i = 0; i < steps; i++) {
+        if (!chess.undo()) break;
+        moveCount--;
+      }
+      syncControls();
+      syncBoard();
+    });
+
+    resetBtn.addEventListener("click", () => {
+      thinking = false;
+      chess.reset();
+      moveCount = 0;
+      engine.postMessage("ucinewgame");
+      syncControls();
+      syncBoard();
+    });
+
+    opponentSelect.addEventListener("change", () => {
+      thinking = false;
+      configureEngine();
+      syncControls();
+      syncBoard();
+      if (isBotMode() && !chess.isGameOver() && chess.turn() === "b") {
+        requestBotMove();
+      }
+    });
+
+    cg = Chessground(document.getElementById("board"), {
+      fen: chess.fen(),
+      movable: {
+        free: false,
+        color: "white",
+        dests: getLegalDests()
+      }
+    });
+
+    configureEngine();
+    syncControls();
+    syncBoard();
+  </script>
+</body>
+</html>
