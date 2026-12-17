@@ -50,10 +50,10 @@
   <div class="controls">
     <select id="opponentSelect">
       <option value="pvp">2P Local</option>
-      <option value="400" selected>Cheddar Cub (400)</option>
-      <option value="800">Swiss Guard (800)</option>
-      <option value="1200">Brie Tactician (1200)</option>
-      <option value="1600">Aged Gouda (1600)</option>
+      <option value="400" selected>Noobie (400)</option>
+      <option value="800">Intermediate (800)</option>
+      <option value="1200">Pro (1200)</option>
+      <option value="1600">Max (1600)</option>
     </select>
     <button id="undoBtn" disabled>Undo</button>
     <button id="resetBtn">Reset</button>
@@ -66,10 +66,10 @@
     import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
 
     const BOTS = {
-      "400":  { name: "Cheddar Cub",    elo: 400,  skill: 0,  movetime: 150 },
-      "800":  { name: "Swiss Guard",    elo: 800,  skill: 4,  movetime: 250 },
-      "1200": { name: "Brie Tactician", elo: 1200, skill: 9,  movetime: 400 },
-      "1600": { name: "Aged Gouda",     elo: 1600, skill: 14, movetime: 600 }
+      "400":  { name: "Noobie",    elo: 400,  skill: 0,  movetime: 150 },
+      "800":  { name: "Intermediate",    elo: 800,  skill: 4,  movetime: 250 },
+      "1200": { name: "Pro", elo: 1200, skill: 9,  movetime: 400 },
+      "1600": { name: "Max",     elo: 1600, skill: 14, movetime: 600 }
     };
 
     const chess = new Chess();
